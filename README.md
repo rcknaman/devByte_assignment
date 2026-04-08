@@ -34,6 +34,13 @@ You can trigger the assignment using `curl`.
 curl -s "http://localhost:8080/assign?user_id=alice&experiment_id=checkout_button"
 ```
 
+## Test Command
+Tests are built using Jest. You can run the test suite locally using:
+```sh
+npm test
+```
+The tests validate the deterministic hashing assignments, relative distribution of buckets, and the API error handling.
+
 The response will be a JSON object detailing the assigned variant and optional payload configurations.
 
 ## API Documentation
@@ -56,8 +63,10 @@ The response will be a JSON object detailing the assigned variant and optional p
 ```
 
 ## Observability & Debuggability
-- Basic errors are returned directly to the client as well as logged internally.
-- Simple application logic makes debugging easier.
+- **Request Logging**: We use `morgan` to log all API requests in the combined format. This helps track API hit ratios.
+- **Error Handling**: Basic parameterized errors and contextual failures (400, 404, 500) are returned directly to the client as well as logged internally.
+- Simple stateless application logic makes debugging much easier compared to stateful variants.
+
 
 ## Trade-offs and Alternatives considered
 - **Database Assignment**: We could have persisted allocations in Postgres/Redis. This allows manual overrides and true guarantees even if hash parameters change, but introduces heavy operational overhead, higher latency, and state dependency.

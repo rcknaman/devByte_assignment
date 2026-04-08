@@ -1,13 +1,14 @@
 const express = require('express');
 const crypto = require('crypto');
+const morgan = require('morgan');
 
 const app = express();
-const PORT = process.env.PORT || 8080;
 
+// Request logging for observability and debuggability
+app.use(morgan('combined'));
 app.use(express.json());
 
 // Hardcoded experiment configurations for the purpose of the exercise.
-// In a real scenario, this would come from a database or a config service.
 const EXPERIMENTS = {
   'checkout_button': {
     id: 'checkout_button',
@@ -33,13 +34,13 @@ const EXPERIMENTS = {
 function assignVariant(userId, experimentId, variants) {
   const hashInput = `${experimentId}:${userId}`;
   const hash = crypto.createHash('md5').update(hashInput).digest('hex');
-  
+
   // Take first 8 characters and parse as integer to get a deterministic number
   const hashInt = parseInt(hash.substring(0, 8), 16);
-  
+
   // Get a bucket between 0 and 99
   const bucket = hashInt % 100;
-  
+
   let cumulativeWeight = 0;
   for (const variant of variants) {
     cumulativeWeight += variant.weight;
@@ -47,7 +48,7 @@ function assignVariant(userId, experimentId, variants) {
       return variant;
     }
   }
-  
+
   // Fallback to the first variant if weights don't sum nicely (safety net)
   return variants[0];
 }
@@ -90,10 +91,5 @@ app.get('/assign', (req, res) => {
   }
 });
 
-// Start the server
-const server = app.listen(PORT, () => {
-  console.log(`A/B Experimentation System running on port ${PORT}`);
-});
-
 // For testing purposes
-module.exports = { app, server, assignVariant };
+module.exports = { app, assignVariant, EXPERIMENTS };
