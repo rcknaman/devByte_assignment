@@ -2,94 +2,81 @@ const express = require('express');
 const crypto = require('crypto');
 const morgan = require('morgan');
 
+const { loadExperiments, getAssignment } = require('./src/db');
+const { connectQueue, enqueueAssignment } = require('./src/queue');
+
 const app = express();
 
-// Request logging for observability and debuggability
 app.use(morgan('combined'));
 app.use(express.json());
 
-// Hardcoded experiment configurations for the purpose of the exercise.
-const EXPERIMENTS = {
-  'checkout_button': {
-    id: 'checkout_button',
-    variants: [
-      { name: 'control', weight: 50, config: { color: 'blue', text: 'Checkout' } },
-      { name: 'treatment', weight: 50, config: { color: 'red', text: 'Buy Now' } }
-    ]
-  },
-  'new_pricing_page': {
-    id: 'new_pricing_page',
-    variants: [
-      { name: 'v1', weight: 33, config: { layout: 'standard' } },
-      { name: 'v2', weight: 33, config: { layout: 'sidebar' } },
-      { name: 'v3', weight: 34, config: { layout: 'banner' } }
-    ]
-  }
-};
+// In-process experiment cache (refreshed at startup from DB)
+let EXPERIMENTS = {};
 
 /**
- * Deterministically assigns a variant to a user based on user_id and experiment_id.
- * It uses MD5 hash mapped to an integer (0-99) to allocate buckets.
+ * Deterministically assigns a variant to a user.
+ * MD5(experimentId:userId) → integer → bucket (0-99) → variant by cumulative weight.
+ * Identical inputs always produce identical output — no state needed.
  */
 function assignVariant(userId, experimentId, variants) {
-  const hashInput = `${experimentId}:${userId}`;
-  const hash = crypto.createHash('md5').update(hashInput).digest('hex');
-
-  // Take first 8 characters and parse as integer to get a deterministic number
+  const hash = crypto.createHash('md5').update(`${experimentId}:${userId}`).digest('hex');
   const hashInt = parseInt(hash.substring(0, 8), 16);
-
-  // Get a bucket between 0 and 99
   const bucket = hashInt % 100;
 
-  let cumulativeWeight = 0;
+  let cumulative = 0;
   for (const variant of variants) {
-    cumulativeWeight += variant.weight;
-    if (bucket < cumulativeWeight) {
-      return variant;
-    }
+    cumulative += variant.weight;
+    if (bucket < cumulative) return variant;
   }
-
-  // Fallback to the first variant if weights don't sum nicely (safety net)
-  return variants[0];
+  return variants[0]; // safety fallback
 }
 
-// Health check endpoint
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'ok' });
-});
+// Health check
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
-// Core functionality endpoint: Returns experiment assignments for a given user
-app.get('/experiment', (req, res) => {
+// Core endpoint
+app.get('/experiment', async (req, res) => {
   const userId = req.query.user_id;
-
   if (!userId) {
-    return res.status(400).json({
-      error: 'Missing parameter. user_id is required.'
-    });
+    return res.status(400).json({ error: 'user_id is required.' });
   }
 
   try {
     const results = {};
 
-    // Assign a variant for every active experiment
     for (const [expId, experiment] of Object.entries(EXPERIMENTS)) {
-      const assignedVariant = assignVariant(userId, expId, experiment.variants);
-      results[expId] = {
-        variant: assignedVariant.name,
-        config: assignedVariant.config
-      };
+      // 1. Check DB first (surviving previous assignments across restarts)
+      const cached = await getAssignment(userId, expId);
+
+      if (cached) {
+        results[expId] = { variant: cached.variant, config: cached.config };
+      } else {
+        // 2. Compute deterministically
+        const assigned = assignVariant(userId, expId, experiment.variants);
+        results[expId] = { variant: assigned.name, config: assigned.config };
+
+        // 3. Enqueue DB write asynchronously — does NOT block the response
+        enqueueAssignment(userId, expId, assigned.name, assigned.config);
+      }
     }
 
-    // Serve all experiment configurations to the frontend client
-    return res.status(200).json({
-      user_id: userId,
-      experiments: results
-    });
-  } catch (error) {
-    console.error('Error assigning variants:', error);
-    return res.status(500).json({ error: 'Internal server error while assigning variants.' });
+    return res.json({ user_id: userId, experiments: results });
+  } catch (err) {
+    console.error('Error processing /experiment:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
   }
 });
 
-// For testing purposes
-module.exports = { app, assignVariant, EXPERIMENTS };
+// Startup
+async function start() {
+  // Load experiment configs from DB
+  EXPERIMENTS = await loadExperiments();
+  console.log(`[Server] Loaded ${Object.keys(EXPERIMENTS).length} experiments from DB`);
+
+  // Connect publisher side of RabbitMQ
+  await connectQueue();
+
+  return app;
+}
+
+module.exports = { app, start, assignVariant };
