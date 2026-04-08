@@ -26,12 +26,12 @@ docker run -p 8080:8080 ab-experiment-sys
 ## How to Trigger the Core Functionality
 You can trigger the assignment using `curl`. 
 
-**Endpoint**: `GET /assign?user_id=<user_id>&experiment_id=<experiment_id>`
+**Endpoint**: `GET /experiment?user_id=<user_id>`
 
 **Example**:
 ```sh
-# Request assignment for user 'user-123' in experiment 'checkout_button'
-curl -s "http://localhost:8080/assign?user_id=alice&experiment_id=checkout_button"
+# Request assignment for user '42'
+curl -s "http://localhost:8080/experiment?user_id=42"
 ```
 
 ## Test Command
@@ -44,20 +44,23 @@ The tests validate the deterministic hashing assignments, relative distribution 
 The response will be a JSON object detailing the assigned variant and optional payload configurations.
 
 ## API Documentation
-### GET `/assign`
+### GET `/experiment`
 **Parameters**:
 - `user_id` (string, required): A unique identifier for the user.
-- `experiment_id` (string, required): The ID of the experiment to be assigned.
 
 **Response**:
 ```json
 {
-  "user_id": "alice",
-  "experiment_id": "checkout_button",
-  "variant": "treatment",
-  "config": {
-    "color": "red",
-    "text": "Buy Now"
+  "user_id": "42",
+  "experiments": {
+    "checkout_button": {
+      "variant": "treatment",
+      "config": {
+        "color": "red",
+        "text": "Buy Now"
+      }
+    },
+    ...
   }
 }
 ```

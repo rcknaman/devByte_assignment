@@ -58,36 +58,36 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
-// Core functionality endpoint
-app.get('/assign', (req, res) => {
+// Core functionality endpoint: Returns experiment assignments for a given user
+app.get('/experiment', (req, res) => {
   const userId = req.query.user_id;
-  const experimentId = req.query.experiment_id;
 
-  if (!userId || !experimentId) {
+  if (!userId) {
     return res.status(400).json({
-      error: 'Missing parameters. Both user_id and experiment_id are required.'
-    });
-  }
-
-  const experiment = EXPERIMENTS[experimentId];
-  if (!experiment) {
-    return res.status(404).json({
-      error: 'Experiment not found.'
+      error: 'Missing parameter. user_id is required.'
     });
   }
 
   try {
-    const assignedVariant = assignVariant(userId, experimentId, experiment.variants);
+    const results = {};
 
+    // Assign a variant for every active experiment
+    for (const [expId, experiment] of Object.entries(EXPERIMENTS)) {
+      const assignedVariant = assignVariant(userId, expId, experiment.variants);
+      results[expId] = {
+        variant: assignedVariant.name,
+        config: assignedVariant.config
+      };
+    }
+
+    // Serve all experiment configurations to the frontend client
     return res.status(200).json({
       user_id: userId,
-      experiment_id: experimentId,
-      variant: assignedVariant.name,
-      config: assignedVariant.config
+      experiments: results
     });
   } catch (error) {
-    console.error('Error assigning variant:', error);
-    return res.status(500).json({ error: 'Internal server error while assigning variant.' });
+    console.error('Error assigning variants:', error);
+    return res.status(500).json({ error: 'Internal server error while assigning variants.' });
   }
 });
 

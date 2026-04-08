@@ -32,26 +32,20 @@ describe('A/B Experimentation System', () => {
         });
     });
 
-    describe('GET /assign API', () => {
-        it('should return 400 if user_id or experiment_id is missing', async () => {
-            const res = await request(app).get('/assign?user_id=alice');
+    describe('GET /experiment API', () => {
+        it('should return 400 if user_id is missing', async () => {
+            const res = await request(app).get('/experiment');
             expect(res.statusCode).toEqual(400);
             expect(res.body.error).toBeDefined();
         });
 
-        it('should return 404 if experiment does not exist', async () => {
-            const res = await request(app).get('/assign?user_id=alice&experiment_id=invalid_experiment');
-            expect(res.statusCode).toEqual(404);
-            expect(res.body.error).toBeDefined();
-        });
-
-        it('should return 200 and assignment for a valid request', async () => {
-            const res = await request(app).get('/assign?user_id=alice&experiment_id=checkout_button');
+        it('should return 200 and assignments for a valid request', async () => {
+            const res = await request(app).get('/experiment?user_id=alice');
             expect(res.statusCode).toEqual(200);
             expect(res.body.user_id).toEqual('alice');
-            expect(res.body.experiment_id).toEqual('checkout_button');
-            expect(res.body.variant).toBeDefined();
-            expect(res.body.config).toBeDefined();
+            expect(res.body.experiments).toBeDefined();
+            expect(res.body.experiments['checkout_button']).toBeDefined();
+            expect(res.body.experiments['checkout_button'].variant).toBeDefined();
         });
     });
 });
