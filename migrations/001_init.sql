@@ -38,3 +38,13 @@ INSERT IGNORE INTO experiments (id, name, variants) VALUES
       {"name": "v3", "weight": 34, "config": {"layout": "banner"}}
     ]'
   );
+
+-- Events table: tracks conversions (clicks, signups, etc.)
+CREATE TABLE IF NOT EXISTS events (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  user_id       VARCHAR(255) NOT NULL,
+  experiment_id VARCHAR(255) NOT NULL,
+  event_type    VARCHAR(255) NOT NULL, -- e.g., 'click', 'purchase'
+  created_at    DATETIME     DEFAULT CURRENT_TIMESTAMP,
+  INDEX (experiment_id, event_type)
+);

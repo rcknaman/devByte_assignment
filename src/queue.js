@@ -39,8 +39,20 @@ function enqueueAssignment(userId, experimentId, variantName, config) {
         console.error('[Queue] Channel not ready, skipping enqueue');
         return;
     }
-    const payload = JSON.stringify({ userId, experimentId, variantName, config });
+    const payload = JSON.stringify({ type: 'assignment', userId, experimentId, variantName, config });
     channel.sendToQueue(QUEUE_NAME, Buffer.from(payload), { persistent: true });
 }
 
-module.exports = { connectQueue, enqueueAssignment, QUEUE_NAME };
+/**
+ * Push a conversion event onto the RabbitMQ queue.
+ */
+function enqueueEvent(userId, experimentId, eventType) {
+    if (!channel) {
+        console.error('[Queue] Channel not ready, skipping enqueue');
+        return;
+    }
+    const payload = JSON.stringify({ type: 'event', userId, experimentId, eventType });
+    channel.sendToQueue(QUEUE_NAME, Buffer.from(payload), { persistent: true });
+}
+
+module.exports = { connectQueue, enqueueAssignment, enqueueEvent, QUEUE_NAME };

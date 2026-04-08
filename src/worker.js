@@ -11,7 +11,7 @@
  */
 
 const amqp = require('amqplib');
-const { saveAssignment } = require('./db');
+const { saveAssignment, saveEvent } = require('./db');
 
 const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
 const QUEUE_NAME = 'assignment.persist';
@@ -36,10 +36,21 @@ async function startWorker(retries = 10, delay = 3000) {
                 let payload;
                 try {
                     payload = JSON.parse(msg.content.toString());
-                    const { userId, experimentId, variantName, config } = payload;
+                    const { type, userId, experimentId } = payload;
 
-                    await saveAssignment(userId, experimentId, variantName, config);
-                    console.log(`[Worker] Saved assignment: user=${userId} exp=${experimentId} variant=${variantName}`);
+                    if (type === 'assignment') {
+                        const { variantName, config } = payload;
+                        await saveAssignment(userId, experimentId, variantName, config);
+                        console.log(`[Worker] Saved assignment: user=${userId} exp=${experimentId}`);
+                    } else if (type === 'event') {
+                        const { eventType } = payload;
+                        await saveEvent(userId, experimentId, eventType);
+                        console.log(`[Worker] Saved event: user=${userId} exp=${experimentId} type=${eventType}`);
+                    } else {
+                        // Compatibility for old messages without 'type' (pre-update)
+                        const { variantName, config } = payload;
+                        await saveAssignment(userId, experimentId, variantName, config);
+                    }
 
                     // Acknowledge: tell RabbitMQ this message was processed successfully
                     channel.ack(msg);

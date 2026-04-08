@@ -1,75 +1,67 @@
 # A/B Experimentation System
 
-## Architecture Choice
-This system relies on **Deterministic Hashing** for variant assignment instead of maintaining state in a database.
-By concatenating `ExperimentID` and `UserID`, and passing it through an MD5 hash, we map the resulting hash into a namespace of 0-99.
-This value is compared against the cumulative weights of the experiment variants to determine the assigned variant.
+## Architecture: Hybrid Deterministic Hashing
+This system uses **Deterministic Hashing** for instant, stateless variant assignment, combined with an **Asynchronous Write-through** layer for long-term analytics and durability.
 
-**Why Deterministic Hashing?**
-- **State-free Allocation**: Assignments persist across container restarts, because the hash function evaluates deterministically every time. We don't need a persistent data store just to remember who got what.
-- **Performance**: Hashing is O(1) and extremely fast. We can run this without database lookups on the critical path.
-- **Consistency**: The same user always gets the same variant for the same experiment.
+### Key Features:
+- **Stateless Hot Path**: Assignments are calculated in microseconds using MD5(UserID:ExpID). No DB lookup is required to serve a variant.
+- **Consistent UX**: A user always sees the same variant across sessions and restarts.
+- **Durable Analytics**: Every assignment and conversion is queued via **RabbitMQ** and persisted to **MySQL** in the background.
+- **High Availability**: The app starts and serves traffic even if the DB or Queue is temporarily down (using built-in seed experiments).
+
+---
 
 ## Tech Stack
-Node.js + Express.js
+- **Runtime**: Node.js + Express
+- **Message Broker**: RabbitMQ (Durable queues)
+- **Database**: MySQL 8.0 (Persistent storage)
+- **Containerization**: Docker Compose
 
-## How to Build
+---
+
+## Getting Started
+
+### 1. Build and Run
+The easiest way to start the entire stack (App, DB, Queue) is using Docker Compose:
 ```sh
-docker build -t ab-experiment-sys .
+docker compose up --build -d
 ```
 
-## How to Run
+### 2. Verify Health
 ```sh
-docker run -p 8080:8080 ab-experiment-sys
+curl http://localhost:8080/health
 ```
 
-## How to Trigger the Core Functionality
-You can trigger the assignment using `curl`. 
-
-**Endpoint**: `GET /experiment?user_id=<user_id>`
-
-**Example**:
-```sh
-# Request assignment for user '42'
-curl -s "http://localhost:8080/experiment?user_id=42"
-```
-
-## Test Command
-Tests are built using Jest. You can run the test suite locally using:
-```sh
-npm test
-```
-The tests validate the deterministic hashing assignments, relative distribution of buckets, and the API error handling.
-
-The response will be a JSON object detailing the assigned variant and optional payload configurations.
+---
 
 ## API Documentation
-### GET `/experiment`
-**Parameters**:
-- `user_id` (string, required): A unique identifier for the user.
 
-**Response**:
-```json
-{
-  "user_id": "42",
-  "experiments": {
-    "checkout_button": {
-      "variant": "treatment",
-      "config": {
-        "color": "red",
-        "text": "Buy Now"
-      }
-    },
-    ...
-  }
-}
-```
+### 1. Get Assignments
+Get the assigned variants for all active experiments for a specific user.
+- **Endpoint**: `GET /experiment?user_id=<id>`
+- **Sample**: `curl "http://localhost:8080/experiment?user_id=42"`
 
-## Observability & Debuggability
-- **Request Logging**: We use `morgan` to log all API requests in the combined format. This helps track API hit ratios.
-- **Error Handling**: Basic parameterized errors and contextual failures (400, 404, 500) are returned directly to the client as well as logged internally.
-- Simple stateless application logic makes debugging much easier compared to stateful variants.
+### 2. Track Conversion
+Log an event (click, purchase, etc.) for a user. These are processed asynchronously.
+- **Endpoint**: `POST /track`
+- **Body**: `{ "user_id": "42", "experiment_id": "checkout_button", "event_type": "click" }`
+- **Sample**: 
+  ```sh
+  curl -X POST -H "Content-Type: application/json" \
+    -d '{"user_id": "42", "experiment_id": "checkout_button", "event_type": "click"}' \
+    "http://localhost:8080/track"
+  ```
 
+### 3. View Results (The Winner)
+Get real-time conversion rates and statistics to determine which variant is winning.
+- **Endpoint**: `GET /results?experiment_id=<id>`
+- **Sample**: `curl "http://localhost:8080/results?experiment_id=checkout_button"`
 
-## Trade-offs and Alternatives considered
-- **Database Assignment**: We could have persisted allocations in Postgres/Redis. This allows manual overrides and true guarantees even if hash parameters change, but introduces heavy operational overhead, higher latency, and state dependency.
+---
+
+## How it Works
+1. **Assignment**: When `/experiment` is called, the server uses the `userId` to pick a "bucket" from 0-99. 
+2. **Persistence**: A message is sent to RabbitMQ to record that this user saw this variant.
+3. **Conversion**: When the user clicks a button, `/track` enqueues a "conversion" message.
+4. **Worker**: A background worker pulls these messages and saves them to the `assignments` and `events` tables in MySQL.
+5. **Analysis**: The `/results` API joins these tables to calculate exactly how well each variant is performing.
